@@ -1,0 +1,70 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    name: Build Debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: دریافت پروژه
+        uses: actions/checkout@v5
+
+      - name: نصب Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: نصب Android SDK موردنیاز
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+      - name: آماده‌سازی Gradle Wrapper
+        run: |
+          if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
+            echo "gradle-wrapper.jar پیدا نشد؛ ساخت Wrapper رسمی Gradle 8.9 ..."
+            curl -fsSL -o /tmp/gradle.zip https://services.gradle.org/distributions/gradle-8.9-bin.zip
+            unzip -q /tmp/gradle.zip -d /tmp/gradle-dist
+            mkdir -p /tmp/wrapper-gen
+            cd /tmp/wrapper-gen
+            touch settings.gradle
+            /tmp/gradle-dist/gradle-8.9/bin/gradle wrapper --gradle-version 8.9 --distribution-type bin --no-daemon
+            cd "$GITHUB_WORKSPACE"
+            mkdir -p gradle/wrapper
+            cp /tmp/wrapper-gen/gradle/wrapper/gradle-wrapper.jar gradle/wrapper/gradle-wrapper.jar
+            cp /tmp/wrapper-gen/gradlew ./gradlew
+            cp /tmp/wrapper-gen/gradlew.bat ./gradlew.bat
+          fi
+          chmod +x gradlew
+
+      - name: دریافت فونت فارسی وزیرمتن (اختیاری)
+        continue-on-error: true
+        run: |
+          mkdir -p app/src/main/assets/fonts
+          for w in Regular Medium Bold ExtraBold; do
+            f="app/src/main/assets/fonts/Vazirmatn-$w.ttf"
+            if [ ! -s "$f" ]; then
+              curl -fsSL -o "$f" "https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/fonts/ttf/Vazirmatn-$w.ttf" || rm -f "$f"
+            fi
+          done
+          ls -la app/src/main/assets/fonts || true
+
+      - name: ساخت APK
+        run: ./gradlew assembleDebug --no-daemon --max-workers=2
+
+      - name: ذخیره فایل APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: vazhix-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
